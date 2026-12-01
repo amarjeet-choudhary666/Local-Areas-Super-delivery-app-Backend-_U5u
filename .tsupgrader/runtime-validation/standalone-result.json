@@ -1,0 +1,100 @@
+{
+  "planHash": "1647674b101abf3a6c35f022ec022b4e2065aeb8e5de165712710bb42c33667d",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-01T08:19:58.0614219Z",
+  "retryCount": 1,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "backend-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E super-delivery-backend@1.0.0 build\r\n\u003E tsc\r\n\r\n",
+        "durationMs": 1104
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E super-delivery-backend@1.0.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v5.1.2 C:/Users/KURAMA/Downloads/react-native/backend\r\n\r\n\r\n Test Files  4 passed (4)\r\n      Tests  16 passed (16)\r\n   Start at  13:49:53\r\n   Duration  719ms (import 75%, transform 18%, tests 6%, worker 2%)\r\n\r\n",
+        "durationMs": 1289,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 16,
+          "testsPassed": 16,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "neon-readiness-200",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n{\u0022success\u0022:true,\u0022data\u0022:{\u0022status\u0022:\u0022ready\u0022,\u0022checks\u0022:{\u0022database\u0022:\u0022ok\u0022,\u0022redis\u0022:\u0022disabled\u0022,\u0022upTime\u0022:\u0022ok\u0022}},\u0022meta\u0022:null}\n--- server output ---\n\r\n\u003E super-delivery-backend@1.0.0 start\r\n\u003E node dist/index.js\r\n\r\n",
+        "durationMs": 3753
+      }
+    ],
+    "executions": [
+      {
+        "source": "backend-build",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "build"
+        ],
+        "cwd": "C:\\Users\\KURAMA\\Downloads\\react-native\\backend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "test"
+        ],
+        "cwd": "C:\\Users\\KURAMA\\Downloads\\react-native\\backend",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "neon-readiness-200",
+        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "start"
+        ],
+        "cwd": "C:\\Users\\KURAMA\\Downloads\\react-native\\backend",
+        "env": {
+          "PORT": "3101",
+          "REDIS_URL": ""
+        },
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

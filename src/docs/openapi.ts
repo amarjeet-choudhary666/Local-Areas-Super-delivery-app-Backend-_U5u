@@ -1,0 +1,206 @@
+const standardResponses = {
+  "400": { description: "Validation error" },
+  "401": { description: "Missing or invalid access token" },
+  "403": { description: "Role or resource access denied" },
+  "404": { description: "Resource not found" },
+  "409": { description: "Business rule or concurrency conflict" },
+};
+
+const publicOperation = (summary: string) => ({
+  summary,
+  responses: { "200": { description: "Request succeeded" }, ...standardResponses },
+});
+
+const protectedOperation = (summary: string, role?: string) => ({
+  ...publicOperation(summary),
+  ...(role ? { description: `Requires ${role} role.` } : {}),
+  security: [{ bearerAuth: [] }],
+});
+
+export const openApiDocument = {
+  openapi: "3.0.3",
+  info: {
+    title: "Super Delivery API",
+    version: "1.0.0",
+    description: "Versioned API for the Super Delivery grocery delivery platform. All monetary values are integer paise.",
+  },
+  servers: [{ url: "/api/v1" }],
+  components: {
+    securitySchemes: {
+      bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+    },
+    schemas: {
+      ApiSuccess: {
+        type: "object",
+        required: ["success", "data", "meta"],
+        properties: {
+          success: { type: "boolean", example: true },
+          message: { type: "string" },
+          data: {},
+          meta: { type: "object", nullable: true },
+        },
+      },
+      ApiError: {
+        type: "object",
+        required: ["success", "message", "error"],
+        properties: {
+          success: { type: "boolean", example: false },
+          message: { type: "string" },
+          error: {
+            type: "object",
+            required: ["code", "details"],
+            properties: { code: { type: "string" }, details: { type: "array", items: {} } },
+          },
+        },
+      },
+      Pagination: {
+        type: "object",
+        properties: {
+          page: { type: "integer", minimum: 1 },
+          limit: { type: "integer", minimum: 1, maximum: 100 },
+          total: { type: "integer", minimum: 0 },
+          totalPages: { type: "integer", minimum: 0 },
+        },
+      },
+    },
+  },
+  paths: {
+    "/health/live": { get: publicOperation("Liveness check") },
+    "/health/ready": { get: publicOperation("Database and Redis readiness check") },
+    "/auth/register": {
+      post: {
+        ...publicOperation("Register a customer"),
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name", "email", "password"],
+                properties: {
+                  name: { type: "string", minLength: 2 },
+                  email: { type: "string", format: "email" },
+                  phone: { type: "string" },
+                  password: { type: "string", minLength: 10 },
+                },
+              },
+            },
+          },
+        },
+        responses: { "201": { description: "Customer registered with tokens" }, ...standardResponses },
+      },
+    },
+    "/auth/login": { post: publicOperation("Log in and create a refresh-token session") },
+    "/auth/demo-login": { post: publicOperation("Development-only demo login") },
+    "/auth/refresh": { post: publicOperation("Rotate a refresh token and issue a new token pair") },
+    "/auth/logout": { post: protectedOperation("Revoke the current refresh token") },
+    "/auth/logout-all": { post: protectedOperation("Revoke all refresh-token sessions") },
+    "/auth/me": { get: protectedOperation("Get authenticated profile") },
+    "/users/me": {
+      get: protectedOperation("Get current user's profile"),
+      patch: protectedOperation("Update current user's name, email, or phone"),
+      delete: protectedOperation("Deactivate current account"),
+    },
+    "/users/me/password": { patch: protectedOperation("Change password and revoke sessions") },
+    "/addresses": {
+      get: protectedOperation("List customer addresses", "CUSTOMER"),
+      post: protectedOperation("Create customer address", "CUSTOMER"),
+    },
+    "/addresses/{addressId}": {
+      get: protectedOperation("Get an owned address", "CUSTOMER"),
+      patch: protectedOperation("Update an owned address", "CUSTOMER"),
+      delete: protectedOperation("Delete an owned address", "CUSTOMER"),
+    },
+    "/addresses/{addressId}/default": { patch: protectedOperation("Set default address", "CUSTOMER") },
+    "/categories": { get: publicOperation("List active product categories") },
+    "/categories/{slug}": { get: publicOperation("Get category details by slug") },
+    "/categories/{slug}/products": { get: publicOperation("List category products with filters and pagination") },
+    "/products": { get: publicOperation("List and filter products") },
+    "/products/search": { get: publicOperation("Search products by name, description, or category") },
+    "/products/featured": { get: publicOperation("List featured products") },
+    "/products/popular": { get: publicOperation("List popular products") },
+    "/products/new-arrivals": { get: publicOperation("List new arrivals") },
+    "/products/{id}": { get: publicOperation("Get product details and related products") },
+    "/admin/products": { post: protectedOperation("Create product and inventory", "ADMIN") },
+    "/admin/products/{id}": {
+      patch: protectedOperation("Update product", "ADMIN"),
+      delete: protectedOperation("Deactivate product", "ADMIN"),
+    },
+    "/admin/products/{id}/availability": { patch: protectedOperation("Change product availability", "ADMIN") },
+    "/admin/products/{id}/price": { patch: protectedOperation("Change product price in paise", "ADMIN") },
+    "/admin/inventory": { get: protectedOperation("List inventory", "ADMIN") },
+    "/admin/inventory/low-stock": { get: protectedOperation("List inventory below configured threshold", "ADMIN") },
+    "/admin/inventory/out-of-stock": { get: protectedOperation("List inventory with no available units", "ADMIN") },
+    "/admin/inventory/{productId}/adjust": { post: protectedOperation("Adjust stock with audit record", "ADMIN") },
+    "/admin/inventory/{productId}/history": { get: protectedOperation("List inventory audit history", "ADMIN") },
+    "/cart": {
+      get: protectedOperation("Get current cart", "CUSTOMER"),
+      delete: protectedOperation("Clear current cart", "CUSTOMER"),
+    },
+    "/cart/items": { post: protectedOperation("Add product to cart", "CUSTOMER") },
+    "/cart/items/{itemId}": {
+      patch: protectedOperation("Update cart item quantity", "CUSTOMER"),
+      delete: protectedOperation("Remove cart item", "CUSTOMER"),
+    },
+    "/cart/validate": { post: protectedOperation("Validate availability and stock for cart", "CUSTOMER") },
+    "/orders/checkout/preview": { post: protectedOperation("Preview server-calculated checkout totals", "CUSTOMER") },
+    "/orders": {
+      post: {
+        ...protectedOperation("Create order and reserve inventory", "CUSTOMER"),
+        parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string" } }],
+        responses: { "201": { description: "Order created" }, ...standardResponses },
+      },
+      get: protectedOperation("List customer's orders", "CUSTOMER"),
+    },
+    "/orders/{orderId}": {
+      get: protectedOperation("Get order owned by customer or assigned rider"),
+    },
+    "/orders/{orderId}/cancel": { post: protectedOperation("Cancel eligible order and release inventory", "CUSTOMER") },
+    "/orders/{orderId}/reorder": { post: protectedOperation("Re-add available products to cart", "CUSTOMER") },
+    "/orders/{orderId}/tracking": { get: protectedOperation("Get authorized delivery tracking") },
+    "/orders/{orderId}/payment": { get: protectedOperation("Get payment details for an authorized order") },
+    "/payments/create": { post: protectedOperation("Get the mock payment intent for an order", "CUSTOMER") },
+    "/payments/{paymentId}": { get: protectedOperation("Get authorized payment status") },
+    "/payments/{paymentId}/mock-confirm": { post: protectedOperation("Development-only mock payment confirmation") },
+    "/payments/{paymentId}/refund": { post: protectedOperation("Mock refund of successful payment", "ADMIN") },
+    "/riders/me": {
+      get: protectedOperation("Get current rider profile", "RIDER"),
+      patch: protectedOperation("Update rider vehicle details", "RIDER"),
+    },
+    "/riders/me/availability": { patch: protectedOperation("Change rider availability", "RIDER") },
+    "/riders/me/dashboard": { get: protectedOperation("Get rider dashboard", "RIDER") },
+    "/riders/me/deliveries": { get: protectedOperation("List rider delivery assignments", "RIDER") },
+    "/riders/me/deliveries/active": { get: protectedOperation("Get active rider delivery", "RIDER") },
+    "/riders/me/deliveries/history": { get: protectedOperation("List completed rider deliveries", "RIDER") },
+    "/riders/me/location": { post: protectedOperation("Update validated rider GPS location", "RIDER") },
+    "/admin/deliveries/unassigned": { get: protectedOperation("List orders ready for assignment", "ADMIN") },
+    "/admin/riders/available": { get: protectedOperation("List eligible online riders", "ADMIN") },
+    "/admin/orders/{orderId}/assign-rider": { post: protectedOperation("Assign an available rider", "ADMIN") },
+    "/admin/orders/{orderId}/unassign-rider": { post: protectedOperation("Unassign an unaccepted rider", "ADMIN") },
+    "/rider/deliveries/{deliveryId}/accept": { post: protectedOperation("Accept assigned delivery", "RIDER") },
+    "/rider/deliveries/{deliveryId}/reject": { post: protectedOperation("Reject unaccepted delivery", "RIDER") },
+    "/rider/deliveries/{deliveryId}/arrived-pickup": { post: protectedOperation("Mark arrival at pickup", "RIDER") },
+    "/rider/deliveries/{deliveryId}/pickup": { post: protectedOperation("Confirm order pickup", "RIDER") },
+    "/rider/deliveries/{deliveryId}/start": { post: protectedOperation("Start delivery route", "RIDER") },
+    "/rider/deliveries/{deliveryId}/arrived-dropoff": { post: protectedOperation("Mark arrival at customer", "RIDER") },
+    "/rider/deliveries/{deliveryId}/complete": { post: protectedOperation("Complete delivery and fulfill reserved stock", "RIDER") },
+    "/admin/dashboard": { get: protectedOperation("Get aggregated admin dashboard", "ADMIN") },
+    "/admin/analytics/revenue": { get: protectedOperation("Get revenue time-series", "ADMIN") },
+    "/admin/analytics/orders": { get: protectedOperation("Get order statistics", "ADMIN") },
+    "/admin/analytics/products": { get: protectedOperation("Get product and category sales", "ADMIN") },
+    "/admin/orders": { get: protectedOperation("Search and filter orders", "ADMIN") },
+    "/admin/orders/{orderId}": { get: protectedOperation("Get detailed order", "ADMIN") },
+    "/admin/orders/{orderId}/status": { patch: protectedOperation("Apply an allowed order state transition", "ADMIN") },
+    "/admin/customers": { get: protectedOperation("Search and paginate customers", "ADMIN") },
+    "/admin/customers/{customerId}": { get: protectedOperation("Get customer and recent order history", "ADMIN") },
+    "/admin/riders": { get: protectedOperation("Filter and paginate riders", "ADMIN") },
+    "/admin/riders/{riderId}": { get: protectedOperation("Get rider details", "ADMIN") },
+    "/admin/riders/{riderId}/status": { patch: protectedOperation("Activate or deactivate rider account", "ADMIN") },
+    "/admin/riders/{riderId}/availability": { patch: protectedOperation("Manage rider availability", "ADMIN") },
+    "/admin/activity": { get: protectedOperation("List order status activity", "ADMIN") },
+    "/notifications": { get: protectedOperation("List authenticated user's notifications") },
+    "/notifications/read-all": { patch: protectedOperation("Mark all notifications read") },
+    "/notifications/{notificationId}/read": { patch: protectedOperation("Mark owned notification read") },
+    "/notifications/{notificationId}": { delete: protectedOperation("Delete owned notification") },
+  },
+} as const;

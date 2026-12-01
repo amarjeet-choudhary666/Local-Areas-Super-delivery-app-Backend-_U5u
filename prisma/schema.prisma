@@ -1,0 +1,426 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// prisma/schema.prisma
+datasource db {
+  provider  = "postgresql"
+  url  	    = env("DATABASE_URL")
+  // uncomment next line if you use Prisma <5.10
+  // directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum Role {
+  CUSTOMER
+  RIDER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentMethod {
+  COD
+  DEMO_UPI
+  DEMO_CARD
+}
+
+enum DeliveryStatus {
+  ASSIGNED
+  ACCEPTED
+  ARRIVED_PICKUP
+  PICKED_UP
+  IN_TRANSIT
+  ARRIVED_DROPOFF
+  DELIVERED
+  REJECTED
+  CANCELLED
+}
+
+enum InventoryTransactionType {
+  STOCK_ADDED
+  STOCK_REMOVED
+  ORDER_RESERVED
+  ORDER_RELEASED
+  ORDER_FULFILLED
+  STOCK_ADJUSTMENT
+}
+
+enum NotificationType {
+  ORDER_CREATED
+  ORDER_CONFIRMED
+  ORDER_PREPARING
+  RIDER_ASSIGNED
+  RIDER_ACCEPTED
+  ORDER_PICKED_UP
+  ORDER_IN_TRANSIT
+  ORDER_DELIVERED
+  ORDER_CANCELLED
+  PAYMENT_SUCCESS
+  PAYMENT_FAILED
+  PAYMENT_REFUNDED
+  LOW_STOCK
+  DELIVERY_ASSIGNMENT
+}
+
+model User {
+  id                  String                @id @default(uuid()) @db.Uuid
+  name                String
+  email               String                @unique
+  phone               String?               @unique
+  passwordHash        String
+  role                Role                  @default(CUSTOMER)
+  isActive            Boolean               @default(true)
+  isVerified          Boolean               @default(false)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  refreshTokens       RefreshToken[]
+  addresses           Address[]
+  cart                Cart?
+  orders              Order[]               @relation("CustomerOrders")
+  riderProfile        RiderProfile?
+  notifications       Notification[]
+  payments            Payment[]             @relation("PaymentUser")
+  reviews             Review[]              @relation("ReviewCustomer")
+  inventoryTransactions InventoryTransaction[] @relation("InventoryActor")
+  statusChanges       OrderStatusHistory[]  @relation("StatusActor")
+
+  @@index([role, isActive])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model Address {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @db.Uuid
+  label                String
+  fullAddress          String
+  landmark             String?
+  city                 String
+  state                String
+  postalCode           String
+  latitude             Float?
+  longitude            Float?
+  deliveryInstructions String?
+  isDefault            Boolean  @default(false)
+  isDeleted            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders               Order[]
+
+  @@index([userId, isDefault])
+}
+
+model Category {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String    @unique
+  description  String?
+  imageUrl     String?
+  isActive     Boolean   @default(true)
+  displayOrder Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  products     Product[]
+
+  @@index([isActive, displayOrder])
+}
+
+model Product {
+  id            String       @id @default(uuid()) @db.Uuid
+  name          String
+  slug          String       @unique
+  description   String
+  categoryId    String       @db.Uuid
+  imageUrl      String?
+  pricePaise    Int
+  originalPricePaise Int?
+  unit          String
+  isAvailable   Boolean      @default(true)
+  isFeatured    Boolean      @default(false)
+  rating        Float        @default(0)
+  isDeleted     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  category      Category     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  inventory     Inventory?
+  inventoryTransactions InventoryTransaction[]
+  cartItems     CartItem[]
+  orderItems    OrderItem[]
+  reviews       Review[]
+
+  @@index([categoryId, isAvailable, isDeleted])
+  @@index([isFeatured, createdAt])
+  @@index([name])
+}
+
+model Inventory {
+  id                String   @id @default(uuid()) @db.Uuid
+  productId         String   @unique @db.Uuid
+  quantity          Int      @default(0)
+  reservedQuantity  Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  updatedAt         DateTime @updatedAt
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([quantity, reservedQuantity])
+}
+
+model InventoryTransaction {
+  id          String                  @id @default(uuid()) @db.Uuid
+  productId   String                  @db.Uuid
+  type        InventoryTransactionType
+  quantity    Int
+  reason      String
+  referenceId String?
+  performedBy String?                 @db.Uuid
+  createdAt   DateTime                @default(now())
+  product     Product                 @relation(fields: [productId], references: [id], onDelete: Restrict)
+  actor       User?                   @relation("InventoryActor", fields: [performedBy], references: [id], onDelete: SetNull)
+
+  @@index([productId, createdAt])
+  @@index([referenceId])
+}
+
+model Cart {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @unique @db.Uuid
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+}
+
+model CartItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  cartId    String   @db.Uuid
+  productId String   @db.Uuid
+  quantity  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+}
+
+model Order {
+  id                    String       @id @default(uuid()) @db.Uuid
+  orderNumber           String       @unique
+  customerId            String       @db.Uuid
+  addressId             String       @db.Uuid
+  riderProfileId        String?      @db.Uuid
+  status                OrderStatus  @default(PENDING)
+  subtotalPaise         Int
+  discountPaise         Int          @default(0)
+  deliveryFeePaise      Int
+  taxPaise              Int          @default(0)
+  totalPaise            Int
+  paymentMethod         PaymentMethod
+  paymentStatus         PaymentStatus @default(PENDING)
+  deliveryInstructions  String?
+  estimatedDeliveryAt  DateTime?
+  idempotencyKey        String?
+  placedAt              DateTime     @default(now())
+  confirmedAt           DateTime?
+  deliveredAt           DateTime?
+  cancelledAt           DateTime?
+  cancellationReason    String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  customer              User         @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict)
+  address               Address      @relation(fields: [addressId], references: [id], onDelete: Restrict)
+  riderProfile          RiderProfile? @relation("AssignedOrders", fields: [riderProfileId], references: [id], onDelete: SetNull)
+  items                 OrderItem[]
+  payments              Payment[]
+  delivery              Delivery?
+  statusHistory         OrderStatusHistory[]
+  reviews               Review[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([riderProfileId, status])
+  @@index([paymentStatus, createdAt])
+}
+
+model OrderItem {
+  id                  String  @id @default(uuid()) @db.Uuid
+  orderId             String  @db.Uuid
+  productId           String  @db.Uuid
+  productNameSnapshot String
+  productImageSnapshot String?
+  unitSnapshot        String
+  priceSnapshotPaise  Int
+  quantity            Int
+  totalPaise          Int
+  order               Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product             Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Payment {
+  id               String        @id @default(uuid()) @db.Uuid
+  orderId          String        @db.Uuid
+  userId           String        @db.Uuid
+  provider         String        @default("MOCK")
+  providerReference String?      @unique
+  amountPaise      Int
+  currency         String        @default("INR")
+  method           PaymentMethod
+  status           PaymentStatus @default(PENDING)
+  paidAt           DateTime?
+  failedAt         DateTime?
+  refundedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  order            Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  user             User          @relation("PaymentUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([orderId, status])
+}
+
+model RiderProfile {
+  id                 String        @id @default(uuid()) @db.Uuid
+  userId             String        @unique @db.Uuid
+  vehicleType        String?
+  vehicleNumber      String?
+  rating             Float         @default(5)
+  totalDeliveries    Int           @default(0)
+  totalEarningsPaise Int           @default(0)
+  isOnline           Boolean       @default(false)
+  isAvailable        Boolean       @default(false)
+  isApproved         Boolean       @default(true)
+  currentLatitude    Float?
+  currentLongitude   Float?
+  lastLocationAt     DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedOrders     Order[]       @relation("AssignedOrders")
+  deliveries         Delivery[]
+  locations          RiderLocation[]
+  reviews            Review[]
+
+  @@index([isOnline, isAvailable, isApproved])
+}
+
+model Delivery {
+  id                      String        @id @default(uuid()) @db.Uuid
+  orderId                 String        @unique @db.Uuid
+  riderProfileId          String        @db.Uuid
+  pickupLatitude          Float?
+  pickupLongitude         Float?
+  dropLatitude            Float?
+  dropLongitude           Float?
+  distanceMeters          Int?
+  estimatedDurationSeconds Int?
+  status                  DeliveryStatus @default(ASSIGNED)
+  assignedAt              DateTime      @default(now())
+  acceptedAt              DateTime?
+  pickedUpAt              DateTime?
+  deliveredAt             DateTime?
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+  order                   Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  riderProfile            RiderProfile  @relation(fields: [riderProfileId], references: [id], onDelete: Restrict)
+
+  @@index([riderProfileId, status, createdAt])
+}
+
+model RiderLocation {
+  id              String       @id @default(uuid()) @db.Uuid
+  riderProfileId  String       @db.Uuid
+  latitude        Float
+  longitude       Float
+  heading         Float?
+  speed           Float?
+  accuracy        Float?
+  createdAt       DateTime     @default(now())
+  riderProfile    RiderProfile @relation(fields: [riderProfileId], references: [id], onDelete: Cascade)
+
+  @@index([riderProfileId, createdAt])
+  @@index([createdAt])
+}
+
+model OrderStatusHistory {
+  id            String      @id @default(uuid()) @db.Uuid
+  orderId       String      @db.Uuid
+  previousStatus OrderStatus?
+  newStatus     OrderStatus
+  changedBy     String?     @db.Uuid
+  note          String?
+  createdAt     DateTime    @default(now())
+  order         Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor         User?       @relation("StatusActor", fields: [changedBy], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String
+  message   String
+  data      Json             @default("{}")
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model Review {
+  id             String        @id @default(uuid()) @db.Uuid
+  orderId        String        @db.Uuid
+  customerId     String        @db.Uuid
+  riderProfileId String?       @db.Uuid
+  productId      String?       @db.Uuid
+  rating         Int
+  comment        String?
+  createdAt      DateTime      @default(now())
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer       User          @relation("ReviewCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  riderProfile   RiderProfile? @relation(fields: [riderProfileId], references: [id], onDelete: SetNull)
+  product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, productId])
+  @@unique([orderId, riderProfileId])
+  @@index([productId, rating])
+  @@index([riderProfileId, rating])
+}
